@@ -57,9 +57,17 @@ GitHub Search API（6.5s/次，403/429 读 X-RateLimit-Reset 等待）
 | `data/gamble_domains.csv` | 8 KB | 217 | 从群上下文+仓库描述抽出的域名（含噪声，按命中次数排序） |
 | `data/repo_desc_contacts.csv` | 14 KB | 27 | 博彩推广 spam 仓库的描述 → 提炼出的域名 / t.me 联系人 |
 | `data/tg_member_bot_projects.csv` | 13 KB | 48 | 拉人 bot 开源项目清单（star、语言、功能备注） |
+| `data/tg_gamble_group_links.txt` | 123 KB | 5,157 | 群链接纯清单（每行一个 `https://t.me/...`，去重） |
+| `data/tg_gamble_group_links.csv` | 289 KB | 5,157 | 链接 + username + cats + confidence（无 context，Excel 可直接开） |
+| `data/tg_gamble_group_links_high.txt` | 5.6 KB | 245 | `confidence=high` 的高置信度链接 |
+| `data/links_by_cat/*.txt` | — | 6 个文件 | 按分类拆分：综合博彩 2,632 / 棋牌 1,363 / 彩票 833 / 体育 765 / 真人电子 726 / 其他 337 |
 | `scripts/tg_member_tool.py` | 24 KB | — | 自研 Telethon 工具：resolve / scrape / merge / invite / stats |
-| `tools/*.py` | — | — | 本次采集用脚本（GitHub 搜索、链接抽取、分节抽取、分类、汇总） |
+| `scripts/tg_pull_workflow.py` | 21 KB | — | 自动拉人工作流执行端（userbot；单次 / 队列 / `--watch`） |
+| `scripts/tg_pull_bot.py` | 22 KB | — | Bot 控制端（`/pull` `/queue` `/status` `/results` `/cancel`；`--selftest`） |
+| `tools/*.py` | — | — | 本次采集用脚本（GitHub 搜索、链接抽取、分节抽取、分类、汇总、链接导出） |
 | `tools/queries_gamble.txt` | — | 76 | 关键词表 |
+| `docs/PROJECT_GOAL_AND_PROMPT.md` | 11 KB | — | v1.0 项目目标书 + 开发提示词 |
+| `tests/` | — | — | 离线测试：`test_queue_unit.py`、`test_integration_bot_workflow.py` |
 
 ---
 
@@ -363,9 +371,9 @@ Bot 只「收命令 → 写 `tasks/queue.jsonl`」和「读 `tasks/results.jsonl
 | 语法 | `python -X utf8 -m py_compile scripts\tg_pull_workflow.py scripts\tg_pull_bot.py` | 通过 |
 | 工作流 CLI | `python -X utf8 scripts\tg_pull_workflow.py --help` | 通过（含 `--watch` / `--interval` / `--once` / `--list-queue`） |
 | 队列空读 | `python -X utf8 scripts\tg_pull_workflow.py --list-queue` | `队列共 0 条，pending 0 条` |
-| 队列单测 | `.slb-scratch\test_queue_unit.py` | `UNIT_OK`：make_task / save_queue / load_queue / update_task / pick_pending / 坏行跳过 / safe_name |
+| 队列单测 | `python -X utf8 tests\test_queue_unit.py` | `UNIT_OK`：make_task / save_queue / load_queue / update_task / pick_pending / 坏行跳过 / safe_name |
 | Bot 自测 | `python -X utf8 scripts\tg_pull_bot.py --selftest` | `SELFTEST_OK`：白名单、help、空队列、入队、重复拒绝、源==目标、非法 limit、目标为邀请链接、`/pull@bot` 后缀、joinchat 规范化、queue/status/results/cancel、未知命令 |
-| 跨模块联调 | `.slb-scratch\test_integration_bot_workflow.py` | `INTEGRATION_OK`：bot 入队 → workflow 读 pending → update_task 改状态 + append_result → bot `/status` `/results` 回显 → `/cancel` 后 workflow 不再视为 pending |
+| 跨模块联调 | `python -X utf8 tests\test_integration_bot_workflow.py` | `INTEGRATION_OK`：bot 入队 → workflow 读 pending → update_task 改状态 + append_result → bot `/status` `/results` 回显 → `/cancel` 后 workflow 不再视为 pending |
 
 真实环境需要用户填入 `TELEGRAM_API_ID/HASH`（+首次交互式验证码登录出 session）、`TG_BOT_TOKEN`、`TG_BOT_ADMIN_IDS` 后才能连 Telegram；脚本无凭据时优雅退出并给出提示。
 
@@ -461,6 +469,7 @@ python scripts\tg_member_tool.py --help
 | 20:16–20:19 | 生成域名清单（217）、仓库描述联系人（27）、拉人 bot 项目清单（48） |
 | 20:19–20:22 | 写 `scripts/tg_member_tool.py`，py_compile + merge/stats 功能测试通过 |
 | 第 2 轮 | 写 `scripts/tg_pull_workflow.py`（抓→校验→限速邀请的队列工作流）、`scripts/tg_pull_bot.py`（Bot 控制端）；队列/命令解析/跨模块离线单测通过；README 追加第 5 章 |
+| 第 3 轮 | 导出群组链接汇总（`data/tg_gamble_group_links*.*`、`data/links_by_cat/` 6 类）+ `tools/export_group_links.py`；清理 `__pycache__` 与一次性脚本，测试脚本迁入 `tests/` |
 
 ### 10.2 关键文件
 
@@ -475,4 +484,8 @@ python scripts\tg_member_tool.py --help
 - `tasks/queue.jsonl`、`tasks/results.jsonl` — 运行时队列与结果（首次 `--watch` 或 Bot 入队后生成）
 - `tools/` — 采集脚本（github_repo_search / extract_tg_links / extract_gamble_sections / build_gamble_dataset / merge_datasets / queries_gamble.txt）
 - `tools/clone_repos.py` — 批量浅克隆 19 个导航仓库到 `.slb-scratch/repos/`
-- `.slb-scratch/` — 中间产物目录（克隆仓库、检索 JSON、bot_readmes 等）：当前已清空，按第 9 节命令重跑即可再生成
+- `tools/export_group_links.py` — 群组链接汇总导出（生成 `data/tg_gamble_group_links*.*` 与 `data/links_by_cat/`）
+- `data/tg_gamble_group_links.txt` / `.csv` / `_high.txt`、`data/links_by_cat/*.txt` — 从主表导出的链接汇总（5,157 条 / high 245 条 / 6 个分类）
+- `docs/PROJECT_GOAL_AND_PROMPT.md` — v1.0 项目目标书 + 开发提示词
+- `tests/` — 离线测试（`python -X utf8 tests\test_queue_unit.py`、`tests\test_integration_bot_workflow.py`）
+- `.slb-scratch/` — 临时目录（72h 自动清理，现仅剩占位文件）：克隆仓库、检索 JSON 等中间产物按第 9 节命令重跑生成
